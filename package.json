@@ -1,0 +1,105 @@
+{
+  "name": "scarazis",
+  "version": "1.0.0",
+  "main": "main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis portable",
+    "dist:dir": "electron-builder --win dir"
+  },
+  "author": "Placide",
+  "license": "UNLICENSED",
+  "description": "Scarazis Book Reader",
+  "dependencies": {
+    "7zip-bin": "^5.2.0",
+    "node-unrar-js": "^2.0.2",
+    "pdfjs-dist": "^6.4.299",
+    "pica": "^10.0.3",
+    "utif2": "^4.1.0",
+    "yauzl": "^3.4.0"
+  },
+  "devDependencies": {
+    "electron": "^39.8.10",
+    "electron-builder": "^25.1.8"
+  },
+  "productName": "Scarazis",
+  "private": true,
+  "build": {
+    "appId": "com.placide.scarazis",
+    "productName": "Scarazis",
+    "copyright": "Usage personnel",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main/**",
+      "renderer/**",
+      "build/icon.png",
+      "package.json",
+      "!**/*.map",
+      "!node_modules/7zip-bin/{linux,mac}/**",
+      "!node_modules/7zip-bin/win/{ia32,arm64}/**",
+      "!node_modules/pdfjs-dist/{build,web,types,image_decoders}/**",
+      "!node_modules/pdfjs-dist/legacy/{web,image_decoders}/**",
+      "!node_modules/pdfjs-dist/legacy/build/*.sandbox.*",
+      "!node_modules/pdfjs-dist/legacy/build/pdf.mjs",
+      "!node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+      "!node_modules/@napi-rs/**"
+    ],
+    "asarUnpack": [
+      "node_modules/7zip-bin/win/x64/**",
+      "node_modules/node-unrar-js/**",
+      "main/books/rar-worker.js"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "legalTrademarks": "Scarazis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "Scarazis"
+    },
+    "portable": {
+      "artifactName": "Scarazis-Portable-${version}.exe"
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "cbz",
+          "cbr",
+          "cb7",
+          "cbt"
+        ],
+        "name": "Scarazis.Comic",
+        "description": "Bande dessinée (Scarazis)",
+        "role": "Viewer",
+        "icon": "build/icon.ico"
+      },
+      {
+        "ext": "epub",
+        "name": "Scarazis.Epub",
+        "description": "Livre EPUB (Scarazis)",
+        "role": "Viewer",
+        "icon": "build/icon.ico"
+      },
+      {
+        "ext": "pdf",
+        "name": "Scarazis.Pdf",
+        "description": "Document PDF (Scarazis)",
+        "role": "Viewer"
+      }
+    ],
+    "electronLanguages": [
+      "fr",
+      "en-US"
+    ]
+  }
+}
