@@ -31,7 +31,6 @@ const TABS = {
     ['view.keepZoom', 'bool'],
     ['view.pageGap', 'number', { min: 0, max: 80 }],
     ['view.background', 'color'],
-    ['view.showToolbar', 'bool'],
     ['view.toolbarAutoHide', 'bool'],
     ['view.showInfo', 'bool'],
     ['view.showThumbs', 'bool'],

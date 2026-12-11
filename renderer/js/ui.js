@@ -27,6 +27,19 @@ export function iconButton(name, title, onClick, extra = {}) {
   return el('button.ibtn', { title, 'aria-label': title, html: icon(name), onclick: onClick, type: 'button', ...extra });
 }
 
+/** Minimize / maximize / close buttons, placed at the right end of a toolbar (the window has no frame). */
+export function windowControls() {
+  const api = window.scara;
+  const max = el('button.ibtn.wc-max', {
+    type: 'button', title: t('win.maximize'), 'aria-label': t('win.maximize'),
+    html: icon('winMax', 'wc-ic-max') + icon('winRestore', 'wc-ic-restore'), onclick: () => api.toggleMaximize(),
+  });
+  return el('div.win-controls',
+    iconButton('winMin', t('win.minimize'), () => api.minimize()),
+    max,
+    el('button.ibtn.wc-close', { type: 'button', title: t('win.close'), 'aria-label': t('win.close'), html: icon('winClose'), onclick: () => api.closeWindow() }));
+}
+
 // ---------------------------------------------------------------- toast
 let toastTimer;
 export function toast(msg, ms = 1800) {

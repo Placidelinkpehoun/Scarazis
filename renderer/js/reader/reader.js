@@ -1,6 +1,6 @@
 import { t } from '../i18n.js';
 import { icon } from '../icons.js';
-import { el, iconButton, toast, contextMenu, prompt, debounce, basename, menuOpen, modalOpen, closeMenu } from '../ui.js';
+import { el, iconButton, toast, contextMenu, prompt, debounce, basename, menuOpen, modalOpen, closeMenu, windowControls } from '../ui.js';
 import { comboFromWheel, comboFromMouse, combosFromKey, prettyCombo } from '../actions.js';
 import { ImageSource, PdfSource } from './sources.js';
 import { rotatedSize } from './process.js';
@@ -48,15 +48,16 @@ export class Reader {
       b('prevFile', 'prevFile'), b('first', 'firstPage'), b('chevLeft', 'prevPage'),
       this.pageBtn,
       b('chevRight', 'nextPage'), b('last', 'lastPage'), b('nextFile', 'nextFile'));
-    this.toolbar = el('div.r-toolbar',
-      el('div.tb-group', b('library', 'library'), b('open', 'openFile')),
+    this.toolbar = el('div.r-toolbar.app-bar',
+      el('div.tb-group', b('up', 'library', t('act.backToDocs')), b('open', 'openFile')),
       this.navGroup,
       this.titleEl,
       el('div.tb-group',
-        b('double', 'toggleDouble'), b('shift', 'shiftPage'), b('manga', 'toggleManga'), b('split', 'toggleSplit'),
+        b('double', 'toggleDouble'), b('shift', 'shiftPage'), b('split', 'toggleSplit'), b('flagJp', 'toggleManga'),
         this.fitBtn, b('zoomOut', 'zoomOut'), this.zoomLabel, b('zoomIn', 'zoomIn'),
         b('rotate', 'rotateCW'), b('color', 'toggleAutoColor')),
-      el('div.tb-group', b('thumbs', 'toggleThumbs'), b('play', 'slideshow'), b('fullscreen', 'fullscreen'), b('settings', 'settings')));
+      el('div.tb-group', b('thumbs', 'toggleThumbs'), b('play', 'slideshow'), b('settings', 'settings')),
+      windowControls());
     this.pagesEl = el('div.r-pages');
     this.stage = el('div.r-stage', {}, this.pagesEl);
     this.viewport = el('div.r-viewport', { tabindex: '-1' }, this.stage);
@@ -65,17 +66,17 @@ export class Reader {
     this.spinner = el('div.r-spinner');
     this.message = el('div.r-message');
     this.anchorEl = el('div.r-anchor', { html: icon('fitScreen') });
-    this.edgeEl = el('div.r-edge');
+
     this.loadBar = el('div.r-loadbar', {}, el('span'), el('div.r-loadbar-track', {}, el('i')));
     this.thumbList = el('div.r-thumblist');
     this.slider = el('input.r-slider', { type: 'range', min: 1, max: 1, value: 1, oninput: () => this.onSlider(), onchange: () => this.onSlider(true) });
     this.thumbBar = el('div.r-thumbs', {}, this.thumbList, this.slider);
-    this.main = el('div.r-main', {}, this.viewport, this.info, this.progressLine, this.spinner, this.message, this.anchorEl, this.edgeEl, this.loadBar);
+    this.main = el('div.r-main', {}, this.viewport, this.info, this.progressLine, this.spinner, this.message, this.anchorEl, this.loadBar);
     this.root = el('section.view.reader#reader', {}, this.toolbar, this.main, this.thumbBar);
     this.bindPointer();
     this.thumbBar.addEventListener('wheel', (e) => this.onThumbWheel(e), { passive: false });
+    // No mouseleave here: over the window drag area Windows reports the cursor as gone.
     this.toolbar.addEventListener('mouseenter', () => this.root.classList.add('tb-hover'));
-    this.toolbar.addEventListener('mouseleave', () => this.root.classList.remove('tb-hover'));
   }
 
   // ------------------------------------------------------------------ open / close
@@ -117,7 +118,7 @@ export class Reader {
     this.count = source.count;
     if (source instanceof EpubTextView) { this.text = source; this.source = null; } else { this.source = source; this.text = null; }
     this.source?.setCacheSize(this.s.perf.cacheSize);
-    this.rot = new Map(); this.rotAll = 0; this.shifted = false;
+    this.rot = new Map(); this.rotAll = 0;
     this.zoom = 1;
     this.loadViewState();
     const rec = desc.record || {};
@@ -535,13 +536,7 @@ export class Reader {
       if (src === 'wheel') this.lastWheelTurn = now;
       if (forward) this.next({ scroll: 'start' });
       else this.prev({ scroll: axis === 'y' ? 'end' : 'start' });
-    } else this.flashEdge(dir);
-  }
-
-  flashEdge(dir) {
-    this.edgeEl.className = 'r-edge show ' + dir;
-    clearTimeout(this.edgeTimer);
-    this.edgeTimer = setTimeout(() => { this.edgeEl.className = 'r-edge'; }, 350);
+    }
   }
 
   screen(forward) {
@@ -637,9 +632,8 @@ export class Reader {
   updateChrome() {
     const v = this.s.view;
     const fs = this.app.fullscreen;
-    this.root.classList.toggle('no-toolbar', !v.showToolbar);
     this.root.classList.toggle('fs', fs);
-    this.root.classList.toggle('tb-auto', fs && v.toolbarAutoHide);
+    this.root.classList.toggle('tb-auto', !!v.toolbarAutoHide);
     this.root.classList.toggle('no-thumbs', !v.showThumbs || !!this.text);
     this.root.classList.toggle('manga', !!this.vs.manga);
     this.root.classList.toggle('no-scrollbars', this.s.scroll.hideScrollbars);
@@ -652,18 +646,15 @@ export class Reader {
     if (dbl) dbl.innerHTML = icon(this.vs.layout === 'double' ? 'double' : 'single');
     dbl && (dbl.title = this.vs.layout === 'double' ? t('reader.double') : t('reader.single'));
     const mg = this.toolbar.querySelector('[data-act="toggleManga"]');
-    if (mg) { mg.innerHTML = icon(this.vs.manga ? 'manga' : 'western'); mg.title = this.vs.manga ? t('reader.manga') : t('reader.western'); }
+    if (mg) mg.title = this.vs.manga ? t('reader.manga') : t('reader.western');
     set('toggleManga', this.vs.manga);
     this.toolbar.querySelector('[data-act="shiftPage"]')?.classList.toggle('hidden', this.vs.layout !== 'double');
-    set('shiftPage', this.shifted);
     set('toggleSplit', this.vs.split);
     set('toggleAutoColor', this.s.image.autoColor);
     set('toggleThumbs', v.showThumbs);
     set('slideshow', !!this.slideTimer);
     const ss = this.toolbar.querySelector('[data-act="slideshow"]');
     if (ss) ss.innerHTML = icon(this.slideTimer ? 'pause' : 'play');
-    const fsb = this.toolbar.querySelector('[data-act="fullscreen"]');
-    if (fsb) fsb.innerHTML = icon(fs ? 'exitFullscreen' : 'fullscreen');
     const fitIcon = { screen: 'fitScreen', width: 'fitWidth', height: 'fitHeight', none: 'fitNone' }[this.vs.fit] || 'fitScreen';
     this.fitBtn.innerHTML = icon(fitIcon);
     this.fitBtn.title = t('reader.fit.' + this.vs.fit);
@@ -865,8 +856,8 @@ export class Reader {
     switch (act) {
       case 'nextPage': if (has) this.next(); break;
       case 'prevPage': if (has) this.prev(); break;
-      case 'nextPageSingle': if (has) this.show(this.pos + 1); break;
-      case 'prevPageSingle': if (has) this.show(this.pos - 1); break;
+      case 'nextPageSingle': if (has) this.stepSingle(1); break;
+      case 'prevPageSingle': if (has) this.stepSingle(-1); break;
       case 'firstPage': if (has) this.show(0); break;
       case 'lastPage': if (has) this.show(this.count - 1, { scroll: 'start' }); break;
       case 'gotoPage': if (has) this.gotoDialog(); break;
@@ -893,7 +884,7 @@ export class Reader {
       case 'rotateCCW': this.rotate(-90); break;
       case 'rotateAllCW': this.rotate(90, true); break;
       case 'rotateAllCCW': this.rotate(-90, true); break;
-      case 'toggleToolbar': this.app.setSettings({ view: { showToolbar: !this.s.view.showToolbar } }); this.updateChrome(); break;
+      case 'toggleToolbar': this.app.setSettings({ view: { toolbarAutoHide: !this.s.view.toolbarAutoHide } }); this.updateChrome(); break;
       case 'toggleInfo': {
         const on = !this.s.view.showInfo;
         this.app.setSettings({ view: { showInfo: on } }); this.updateChrome();
@@ -1030,9 +1021,11 @@ export class Reader {
     });
 
     v.addEventListener('contextmenu', (e) => { e.preventDefault(); this.contextMenu(e); });
+    // Auto-hidden toolbar: slides in when the cursor touches the very top edge of the window,
+    // slides out as soon as the cursor is back on the page (the toolbar covers the top otherwise).
     this.main.addEventListener('mousemove', (e) => {
-      const near = e.clientY - this.main.getBoundingClientRect().top < 56;
-      this.root.classList.toggle('tb-peek', near);
+      if (e.clientY <= 1) this.root.classList.add('tb-peek');
+      else if (!menuOpen()) this.root.classList.remove('tb-peek', 'tb-hover');
     });
   }
 
@@ -1151,7 +1144,7 @@ export class Reader {
         it('toggleManga', { icon: 'manga', checked: this.vs.manga }),
         '-',
         check(t('cm.scrollbars'), !this.s.scroll.hideScrollbars, () => this.app.setSettings({ scroll: { hideScrollbars: !this.s.scroll.hideScrollbars } })),
-        it('toggleToolbar', { checked: v.showToolbar, label: t('cm.toolbar') }),
+        it('toggleToolbar', { checked: !v.toolbarAutoHide, label: t('cm.toolbar') }),
         it('toggleInfo', { checked: v.showInfo }),
         it('settings', { icon: 'settings', label: t('cm.configure') }),
         { label: t('set.clearHistory'), action: async () => { await api.clearHistory(); toast(t('set.historyCleared')); } },
@@ -1168,14 +1161,19 @@ export class Reader {
     if (p) this.app.openBook(p);
   }
 
-  /** Double page: moves the pairing one page forward (11/12 -> 12/13), then back again. */
+  /** Double page: advances by one page, like CDisplay (10/11 -> 11/12 -> 12/13...). */
   shiftPage() {
     if (this.vs.layout !== 'double') { toast(t('reader.shiftOnlyDouble')); return; }
-    const dir = this.shifted ? -1 : 1;
-    const target = Math.max(0, Math.min(this.count - 1, this.pos + dir));
-    if (target === this.pos) return;
-    this.shifted = !this.shifted;
-    this.show(target, { scroll: 'start' });
+    this.stepSingle(1);
+  }
+
+  /** Moves by exactly one page: in double page the spread slides (10/11 -> 11/12), it does not jump. */
+  stepSingle(dir) {
+    if (this.crop) return dir > 0 ? this.next() : this.prev();
+    const target = this.pos + dir;
+    if (target >= this.count) return this.endOfBook();
+    if (target < 0) return this.prev();
+    return this.show(target, { scroll: 'start' });
   }
 
   resetRotation(all) {

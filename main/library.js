@@ -35,7 +35,7 @@ async function inspectDir(dir) {
  * Lists a library folder: sub-folders, documents and image folders (folders that only
  * hold images are books themselves).
  */
-async function listFolder(dir, library) {
+async function listFolder(dir, library, covers) {
   const items = await readdirSafe(dir);
   const records = library.all();
   const entries = [];
@@ -77,8 +77,28 @@ async function listFolder(dir, library) {
       e.stats = { read, started, lastRead };
     }
   }, 16);
+  // Posters placed in this folder (independent cards), without duplicating a document already here.
+  const here = new Set(entries.map((e) => keyOf(e.path)));
+  for (const p of library.posters(dir)) {
+    if (here.has(keyOf(p.source))) continue;
+    here.add(keyOf(p.source));
+    entries.push(await posterEntry(p, records, covers));
+  }
   entries.sort((a, b) => (a.type === b.type ? naturalCompare(a.name, b.name) : a.type === 'folder' ? -1 : 1));
   return { dir, entries, looseImages };
+}
+
+/** Card data of a poster: works whether or not the document still exists. */
+async function posterEntry(p, records, covers) {
+  let exists = false;
+  try { await fs.promises.access(p.source); exists = true; } catch { }
+  const r = records[keyOf(p.source)];
+  return {
+    type: 'book', poster: true, posterId: p.id, place: p.place, path: p.source,
+    name: p.name || path.basename(p.source), ext: p.ext || '', folderBook: !!p.folderBook,
+    cover: covers.url(p.source), missing: !exists, added: p.created, time: p.time,
+    progress: r ? { page: r.page || 0, count: r.count || 0, finished: !!r.finished, lastRead: r.lastRead || p.time || 0 } : undefined,
+  };
 }
 
 /** Documents (or image folders) that can represent a folder's cover, best first. */
@@ -117,4 +137,4 @@ async function sibling(bookPath, dir, opts) {
   return list[i + dir] || null;
 }
 
-module.exports = { listFolder, findFolderCover, sibling, inspectDir };
+module.exports = { listFolder, findFolderCover, sibling, inspectDir, posterEntry };

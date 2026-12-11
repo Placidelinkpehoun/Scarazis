@@ -30,9 +30,11 @@ class App {
     document.addEventListener('drop', (e) => this.onDrop(e));
     api.onOpenPath((p) => this.openBook(p));
     api.onFullscreen((v) => { this.fullscreen = v; this.reader.updateChrome(); document.body.classList.toggle('fs', v); });
+    api.onMaximized((v) => document.body.classList.toggle('maximized', v));
     api.onSettings((s) => { const prev = this.settings; this.settings = s; this.bindings = buildBindings(s.keys); this.reader.onSettingsChanged(prev); });
 
     document.body.classList.toggle('fs', this.fullscreen);
+    document.body.classList.toggle('maximized', !!init.maximized);
     if (init.openPath) {
       this.openBook(init.openPath);
     } else if (this.settings.general.resumeLastOnStartup && init.firstWindow) {

@@ -1,13 +1,5 @@
-<svg width="256" height="256" viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g clip-path="url(#clip0_529_25)">
-<path d="M-88 -82H114V105H-88V-82Z" fill="#FF5154" stroke-width="16" stroke="black"/>
-<path d="M142 -74H327V142H142V-74Z" fill="#0451C3" stroke-width="16" stroke="black"/>
-<path d="M-102 134H113V371H-102V134Z" fill="#FFF347" stroke-width="16" stroke="black"/>
-<path d="M142 172H377V405H142V172Z" fill="white" stroke-width="16" stroke="black"/>
-</g>
-<defs>
-<clipPath id="clip0_529_25">
-<rect width="240" height="240" fill="white" transform="translate(8 8)"/>
-</clipPath>
-</defs>
+<svg width="530" height="530" viewBox="0 -43 530 530" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M465.5 432.668C465.5 432.668 363.5 429.168 323.5 375.668C265.676 385.01 232.367 384.044 170.5 370.168C87.5004 344.668 31.0004 287.063 31 215.168C30.9995 129.168 122.5 48.6681 255.5 44.168C388.5 39.6678 481 126.499 488.5 195.668C496.451 269 460 301.168 421.5 331.668C421.5 381.168 465.5 432.668 465.5 432.668Z" fill="white" stroke-width="20" stroke="black"/>
+<rect x="250.5" y="8.5" width="271" height="233" fill="#C15050" stroke-width="17" stroke="black"/>
+<rect x="8.5" y="258.5" width="225" height="177" fill="#E7F24B" stroke-width="17" stroke="black"/>
 </svg>

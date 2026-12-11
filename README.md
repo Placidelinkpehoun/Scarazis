@@ -14,6 +14,8 @@
 - Affiche les dossiers et documents de votre dossier principal, avec les couvertures.
 - Progression de chaque livre (jaune en cours de lecture, vert une fois lu) et de chaque dossier.
 - « Continuer la lecture », recherche, filtres et tri.
+- **Posters** : fiches indépendantes (couverture + nom) qui gardent la trace d'un document, même après sa suppression. Clic droit → « Créer un poster dans… » pour en placer un dans n'importe quel dossier.
+- Dossier **Historique** à la racine : un poster pour chaque document déjà ouvert, sans doublon.
 - Lancée seule, l'app ouvre la bibliothèque ; ouverte depuis un fichier, elle l'affiche directement.
 
 **Lecteur**

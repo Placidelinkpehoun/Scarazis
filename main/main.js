@@ -12,9 +12,10 @@ else if (app.isPackaged) {
 }
 
 const DEFAULTS = require('./defaults');
-const { JsonStore, Library, deepMerge } = require('./store');
+const { JsonStore, Library, deepMerge, guessInfo } = require('./store');
 const books = require('./books');
-const { listFolder, sibling, inspectDir } = require('./library');
+const { listFolder, sibling, inspectDir, posterEntry } = require('./library');
+const { Covers } = require('./covers');
 const { Thumbs } = require('./thumbs');
 const { cleanupStale } = require('./books/tempdir');
 const { mimeOf } = require('./books/common');
@@ -29,7 +30,7 @@ protocol.registerSchemesAsPrivileged([{
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
-let settings, library, thumbs;
+let settings, library, thumbs, covers;
 const windows = new Set();
 
 // ------------------------------------------------------------------ helpers
@@ -63,6 +64,7 @@ function createWindow(openPath) {
     title: 'Scarazis',
     icon: path.join(APP_ROOT, 'build', 'icon.png'),
     autoHideMenuBar: true,
+    frame: false,                 // window buttons live in the app toolbars
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -88,6 +90,8 @@ function createWindow(openPath) {
   };
   win.on('resize', saveBounds);
   win.on('move', saveBounds);
+  win.on('maximize', () => win.webContents.send('maximized', true));
+  win.on('unmaximize', () => win.webContents.send('maximized', false));
   win.on('enter-full-screen', () => { win.webContents.send('fullscreen', true); settings.data.window.fullscreen = true; settings.save(); });
   win.on('leave-full-screen', () => { win.webContents.send('fullscreen', false); settings.data.window.fullscreen = false; settings.save(); });
   win.webContents.on('before-input-event', (e, input) => {
@@ -151,6 +155,12 @@ async function handleRequest(req) {
         const data = await fs.promises.readFile(thumbs.file(key));
         return new Response(data, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'max-age=86400' } });
       }
+      case 'cover': {
+        const id = (parts[2] || '').replace(/\.jpg$/, '');
+        if (!/^[0-9a-f]{24}$/.test(id)) return notFound();
+        const data = await fs.promises.readFile(covers.file(id));
+        return new Response(data, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'no-cache' } });
+      }
       case 'job': {
         const j = thumbs.takeJob(parts[2]);
         if (!j) return notFound();
@@ -177,7 +187,7 @@ function registerIpc() {
     const openPath = win.__openPath; win.__openPath = null;
     return {
       version: app.getVersion(), settings: settings.data, defaults: DEFAULTS, openPath,
-      fullscreen: win.isFullScreen(), firstWindow: windows.size === 1,
+      fullscreen: win.isFullScreen(), maximized: win.isMaximized(), firstWindow: windows.size === 1,
     };
   });
   h('settings:set', (e, patch) => {
@@ -205,25 +215,37 @@ function registerIpc() {
     });
     return r.canceled ? null : r.filePaths[0];
   });
-  h('dialog:pickFolder', async (e, title) => {
-    const r = await dialog.showOpenDialog(winOf(e), { title: title || 'Choisir un dossier', properties: ['openDirectory'] });
+  h('dialog:pickFolder', async (e, title, defaultPath) => {
+    const r = await dialog.showOpenDialog(winOf(e), { title: title || 'Choisir un dossier', defaultPath: defaultPath || undefined, properties: ['openDirectory'] });
     return r.canceled ? null : r.filePaths[0];
   });
 
-  h('lib:list', (e, dir) => listFolder(dir, library));
+  h('lib:list', (e, dir) => listFolder(dir, library, covers));
   h('lib:exists', (e, p) => fs.existsSync(p));
   h('lib:recent', async () => {
     const out = [];
-    for (const hst of library.history()) {
-      if (!fs.existsSync(hst.path)) continue;
-      const r = library.get(hst.path) || {};
-      let folderBook = false;
-      try { folderBook = fs.statSync(hst.path).isDirectory(); } catch { }
-      out.push({ type: 'book', path: hst.path, name: path.basename(hst.path).replace(/\.[^.]+$/, ''), folderBook, time: hst.time, progress: { page: r.page || 0, count: r.count || 0, finished: !!r.finished, lastRead: r.lastRead || hst.time } });
+    const records = library.all();
+    for (const p of library.history()) {
+      const e = await posterEntry(p, records, covers);
+      if (e.missing) continue;
+      e.poster = false; // shown as a normal card in "Continuer la lecture"
+      e.progress = e.progress || { page: 0, count: 0, finished: false, lastRead: p.time };
+      out.push(e);
       if (out.length >= 30) break;
     }
     return out;
   });
+  // History: posters of every document ever opened (kept even when the document is deleted).
+  h('lib:history', async () => {
+    const records = library.all();
+    return Promise.all(library.history().map((p) => posterEntry(p, records, covers)));
+  });
+  h('lib:addPoster', (e, dir, source, info) => {
+    const ok = library.addPoster(dir, source, info || guessInfo(source));
+    covers.snapshot(source, thumbs);
+    return ok;
+  });
+  h('lib:removePoster', (e, id) => library.removePoster(id));
   h('lib:update', (e, p, fields) => library.update(p, fields));
   h('lib:forget', (e, p) => library.remove(p));
   h('lib:clearHistory', () => library.clearHistory());
@@ -242,12 +264,13 @@ function registerIpc() {
     win.__books.add(desc.id);
     desc.record = library.get(desc.path);
     if (!opts.preload) {
-      library.pushHistory(desc.path);
+      library.touchHistory(desc.path, guessInfo(desc.path));
+      covers.snapshot(desc.path, thumbs);
       library.update(desc.path, { lastRead: Date.now(), count: desc.count || desc.record?.count || 0 });
     }
     return desc;
   });
-  h('book:opened', (e, p) => { library.pushHistory(p); library.update(p, { lastRead: Date.now() }); });
+  h('book:opened', (e, p) => { library.touchHistory(p, guessInfo(p)); covers.snapshot(p, thumbs); library.update(p, { lastRead: Date.now() }); });
   h('book:close', (e, id) => { books.closeBook(id); winOf(e)?.__books.delete(id); });
   h('book:progress', (e, p, fields) => library.update(p, { ...fields, lastRead: Date.now() }));
   h('book:sibling', (e, p, dir) => sibling(p, dir, settings.data.files));
@@ -269,6 +292,7 @@ function registerIpc() {
   h('win:new', (e, p) => { createWindow(p || null); });
   h('win:close', (e) => winOf(e).close());
   h('win:minimize', (e) => winOf(e).minimize());
+  h('win:maximize', (e) => { const w = winOf(e); if (w.isMaximized()) w.unmaximize(); else w.maximize(); return w.isMaximized(); });
   h('app:quit', () => app.quit());
 }
 
@@ -294,11 +318,24 @@ app.whenReady().then(() => {
   }
   library = new Library(USER);
   thumbs = new Thumbs(path.join(USER, 'thumbs'));
+  covers = new Covers(path.join(USER, 'covers'));
+  thumbs.onSaved = (source, file) => covers.fromThumb(source, file);
   cleanupStale();
   protocol.handle('app', handleRequest);
   registerIpc();
   createWindow(fileFromArgv(process.argv));
+  registerFriendlyName();
 });
+
+/** Windows caches the name shown in "Open with": make sure it is just "Scarazis". */
+function registerFriendlyName() {
+  if (!app.isPackaged || process.platform !== 'win32') return;
+  const { execFile } = require('child_process');
+  const exe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+  const reg = (args) => execFile('reg', args, { windowsHide: true }, () => { });
+  reg(['add', 'HKCU\\Software\\Classes\\Applications\\' + path.basename(exe), '/v', 'FriendlyAppName', '/t', 'REG_SZ', '/d', 'Scarazis', '/f']);
+  reg(['add', 'HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\Shell\\MuiCache', '/v', exe + '.FriendlyAppName', '/t', 'REG_SZ', '/d', 'Scarazis', '/f']);
+}
 
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => {

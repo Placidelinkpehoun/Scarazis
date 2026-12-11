@@ -15,6 +15,8 @@ class Thumbs {
     this.dir = dir;
     fs.mkdirSync(dir, { recursive: true });
     this.jobs = new Map();     // token -> { data, mime } | { file }
+    this.sources = new Map();  // key -> document path
+    this.onSaved = null;       // (documentPath, thumbFile) => void
     this.failed = new Map();   // key -> time
     this.running = 0;
     this.queue = [];
@@ -54,7 +56,11 @@ class Thumbs {
   async requestOne(source, recursion) {
     let key, st;
     try { st = await fs.promises.stat(source); key = await this.keyFor(source); } catch { return { none: true }; }
-    if (fs.existsSync(this.file(key))) return { url: this.url(key), key };
+    this.sources.set(key, source);
+    if (fs.existsSync(this.file(key))) {
+      if (this.onSaved) this.onSaved(source, this.file(key)); // posters copy it if they have no cover yet
+      return { url: this.url(key), key };
+    }
     if (this.failed.has(key)) return { none: true };
     return this.limit(async () => {
       if (fs.existsSync(this.file(key))) return { url: this.url(key), key };
@@ -78,6 +84,7 @@ class Thumbs {
     if (!/^[0-9a-f]{24}$/.test(key)) return null;
     if (!bytes) { this.failed.set(key, Date.now()); return null; }
     await fs.promises.writeFile(this.file(key), Buffer.from(bytes));
+    if (this.onSaved && this.sources.has(key)) this.onSaved(this.sources.get(key), this.file(key));
     return this.url(key);
   }
 

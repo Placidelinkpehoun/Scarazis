@@ -1,10 +1,11 @@
 import { t } from './i18n.js';
 import { icon } from './icons.js';
-import { el, iconButton, contextMenu, toast, debounce, basename, dirname, isInside, samePath } from './ui.js';
+import { el, iconButton, contextMenu, toast, debounce, basename, dirname, isInside, samePath, windowControls } from './ui.js';
 import { coverUrl } from './thumbgen.js';
 
 const api = window.scara;
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const HISTORY = '::history'; // virtual folder: posters of every document ever opened
 
 function pct(p) { return p && p.count > 1 ? Math.min(1, (p.page + 1) / p.count) : (p?.finished ? 1 : 0); }
 function stateOf(p) { if (!p) return 'unread'; if (p.finished) return 'finished'; if (p.page > 0) return 'progress'; return 'unread'; }
@@ -43,7 +44,7 @@ export class Home {
       onchange: () => this.app.setSettings({ library: { cardSize: Number(this.sizeRange.value) } }),
     });
     this.upBtn = iconButton('up', t('home.up'), () => this.up());
-    const header = el('header.h-header',
+    const header = el('header.h-header.app-bar',
       el('div.h-brand', { html: `${logo()}<span>Scarazis</span>`, onclick: () => this.go(this.root), title: t('home.library') }),
       this.upBtn,
       this.crumbs,
@@ -52,7 +53,8 @@ export class Home {
       this.filterSel, this.sortSel, this.sizeRange,
       iconButton('refresh', t('home.refresh'), () => this.refresh()),
       iconButton('open', t('act.openFile'), () => this.app.runAction('openFile')),
-      iconButton('settings', t('home.settings'), () => this.app.runAction('settings')));
+      iconButton('settings', t('home.settings'), () => this.app.runAction('settings')),
+      windowControls());
     this.body = el('main.h-body');
     this.root_ = el('section.view.home#home', {}, header, this.body);
     this.body.addEventListener('contextmenu', (e) => { if (e.target === this.body) e.preventDefault(); });
@@ -79,25 +81,34 @@ export class Home {
     if (!dir) return;
     const seq = ++this.loadSeq;
     const scroll = keepScroll ? this.body.scrollTop : 0;
-    const changed = !samePath(dir, this.dir);
+    const changed = dir !== this.dir && !samePath(dir, this.dir);
     if (changed) { this.search.value = ''; this.query = ''; }
     this.dir = dir;
     this.renderCrumbs();
     let listing, recent = [];
     try {
-      [listing, recent] = await Promise.all([api.listFolder(dir), samePath(dir, this.root) && this.s.library.showContinue ? api.recent() : []]);
+      if (dir === HISTORY) {
+        listing = { dir, entries: await api.history(), looseImages: 0 };
+      } else {
+        const atRoot = samePath(dir, this.root);
+        let history;
+        [listing, recent, history] = await Promise.all([api.listFolder(dir), atRoot && this.s.library.showContinue ? api.recent() : [], atRoot ? api.history() : null]);
+        // The history is shown as a special folder at the root of the library.
+        if (history) listing.entries.unshift({ type: 'folder', virtual: true, path: HISTORY, name: t('home.history'), count: history.length, coverUrl: history[0]?.cover, coverPath: history[0]?.missing ? null : history[0]?.path });
+      }
     } catch (e) { toast(String(e.message || e)); return; }
     if (seq !== this.loadSeq) return;
     this.listing = listing;
     this.recent = recent;
     this.render();
     this.body.scrollTop = scroll;
-    if (changed) this.app.setSettings({ library: { lastFolder: dir } });
+    if (changed && dir !== HISTORY) this.app.setSettings({ library: { lastFolder: dir } });
   }
 
   refresh() { return this.go(this.dir, { keepScroll: true }); }
 
   up() {
+    if (this.dir === HISTORY) { this.go(this.root); return; }
     if (!this.dir || samePath(this.dir, this.root) || !isInside(this.dir, this.root)) return;
     const from = this.dir;
     this.go(dirname(this.dir)).then(() => {
@@ -112,6 +123,11 @@ export class Home {
     this.crumbs.replaceChildren();
     this.upBtn.disabled = !this.dir || samePath(this.dir, root);
     if (!root || !this.dir) return;
+    if (this.dir === HISTORY) {
+      this.crumbs.append(el('button.crumb', { type: 'button', text: basename(root) || root, title: root, onclick: () => this.go(root) }),
+        el('span.crumb-sep', { html: icon('chevRight') }), el('button.crumb.current', { type: 'button', text: t('home.history') }));
+      return;
+    }
     const rel = this.dir.slice(root.replace(/[\\/]+$/, '').length).split(/[\\/]/).filter(Boolean);
     const parts = [{ name: basename(root) || root, path: root }];
     let acc = root.replace(/[\\/]+$/, '');
@@ -146,6 +162,8 @@ export class Home {
 
   sorted(list) {
     const mode = this.s.library.sort;
+    // The history keeps its own order (most recently opened first) unless sorted by progress/date.
+    if (this.dir === HISTORY && (mode === 'name' || mode === 'recent')) return [...list];
     const name = (a, b) => collator.compare(a.name, b.name);
     const last = (e) => e.progress?.lastRead || e.stats?.lastRead || 0;
     const rank = (e) => ({ progress: 0, unread: 1, finished: 2 }[stateOf(e.progress)]);
@@ -164,7 +182,9 @@ export class Home {
     const q = this.query;
     const match = (e) => !q || e.name.toLowerCase().includes(q);
     const filt = (e) => this.filter === 'all' || (e.type === 'book' && stateOf(e.progress) === this.filter);
-    const folders = this.sorted(this.listing.entries.filter((e) => e.type === 'folder' && match(e) && this.filter === 'all'));
+    const folders = this.sorted(this.listing.entries.filter((e) => e.type === 'folder' && !e.virtual && match(e) && this.filter === 'all'));
+    const special = this.listing.entries.find((e) => e.virtual);
+    if (special && !q && this.filter === 'all') folders.unshift(special);
     const books = this.sorted(this.listing.entries.filter((e) => e.type === 'book' && match(e) && filt(e)));
     const frag = document.createDocumentFragment();
 
@@ -183,11 +203,11 @@ export class Home {
       books.unshift({ type: 'book', path: this.dir, name: t('home.looseImages'), ext: 'images', folderBook: true, images: this.listing.looseImages, loose: true });
     }
     if (books.length) {
-      frag.append(el('h2.h-section', {}, t('home.documents'), el('span.count', { text: books.length })));
+      frag.append(el('h2.h-section', {}, this.dir === HISTORY ? t('home.history') : t('home.documents'), el('span.count', { text: books.length })));
       frag.append(el('div.h-grid', {}, ...books.map((e) => this.card(e))));
     }
     if (!folders.length && !books.length) {
-      frag.append(el('div.h-empty', { html: icon('book') }, el('p', { text: q ? t('home.noMatch', { q: this.search.value }) : t('home.empty') })));
+      frag.append(el('div.h-empty', { html: icon('book') }, el('p', { text: q ? t('home.noMatch', { q: this.search.value }) : this.dir === HISTORY ? t('home.historyEmpty') : t('home.empty') })));
     }
     this.body.replaceChildren(frag);
   }
@@ -205,7 +225,8 @@ export class Home {
       const label = (e.ext || '').toUpperCase();
       if (label && label !== 'DOSSIER' && label !== 'IMAGES') cover.append(el('span.badge', { text: label }));
       if (st === 'progress' || (st === 'finished' && p.count)) cover.append(el('div.bar', {}, el('i', { style: { width: (pct(p) * 100).toFixed(1) + '%' } })));
-      if (st === 'unread' && !e.loose && !p) cover.append(el('span.new', { text: t('home.new') }));
+      if (st === 'unread' && !e.loose && !p && !e.missing) cover.append(el('span.new', { text: t('home.new') }));
+      if (e.poster && e.place !== HISTORY) cover.append(el('span.poster-ic', { html: icon('shortcut'), title: t('home.poster') }));
     } else cover.append(el('span.folder-ic', { html: icon('folder') }));
 
     let sub;
@@ -217,9 +238,9 @@ export class Home {
     } else if (st === 'finished') sub = t('home.finished');
     else if (st === 'progress') sub = `${t('home.pageOf', { p: p.page + 1, n: p.count || '?' })} · ${Math.round(pct(p) * 100)} %`;
     else sub = e.folderBook ? t('home.images', { n: e.images ?? '' }) : t('home.unread');
-    if (recent) sub = `${sub}`;
+    if (e.missing) sub = t('home.deleted');
 
-    const node = el('div.card' + (isFolder ? '.folder' : '') + (recent ? '.recent' : '') + '.' + st, {
+    const node = el('div.card' + (isFolder ? '.folder' : '') + (recent ? '.recent' : '') + (e.missing ? '.missing' : '') + '.' + st, {
       tabindex: '0', title: e.path, dataset: { path: e.path },
       onclick: (ev) => this.activate(e, ev),
       onauxclick: (ev) => { if (ev.button === 1 && !isFolder) { ev.preventDefault(); api.newWindow(e.path); } },
@@ -237,18 +258,19 @@ export class Home {
     const img = el('img', { alt: '', draggable: 'false', decoding: 'async' });
     img.addEventListener('load', () => img.classList.add('ok'));
     const parts = [e.count === 1 ? t('home.item') : t('home.items', { n: e.count })];
+    if (e.virtual) parts[0] = e.count === 1 ? t('home.historyOne') : t('home.historyCount', { n: e.count });
     if (e.stats?.read) parts.push(e.stats.read === 1 ? t('home.readOne') : t('home.readCount', { n: e.stats.read }));
     if (e.stats?.started) parts.push(t('home.inProgress', { n: e.stats.started }));
     const ratio = e.count ? Math.min(1, (e.stats?.read || 0) / e.count) : 0;
-    const node = el('div.card.folder', {
-      tabindex: '0', title: e.path, dataset: { path: e.path },
+    const node = el('div.card.folder' + (e.virtual ? '.special' : ''), {
+      tabindex: '0', title: e.virtual ? t('home.history') : e.path, dataset: { path: e.path },
       onclick: (ev) => this.activate(e, ev),
       onkeydown: (ev) => { if (ev.key === 'Enter') this.activate(e, ev); },
       oncontextmenu: (ev) => { ev.preventDefault(); this.menu(e, ev); },
     },
     el('div.fcover', {}, el('div.cover-ph', { html: icon('folder') }), img),
     el('div.finfo', {},
-      el('div.ftitle', { html: icon('folder') }, el('span', { text: e.name })),
+      el('div.ftitle', { html: icon(e.virtual ? 'clock' : 'folder') }, el('span', { text: e.name })),
       el('div.card-sub', { text: parts.join(' · ') }),
       el('div.fbar', { title: Math.round(ratio * 100) + ' %' }, el('i', { style: { width: (ratio * 100).toFixed(1) + '%' } }))));
     node.__entry = e;
@@ -259,12 +281,22 @@ export class Home {
   loadCover(node) {
     const e = node.__entry;
     const img = node.querySelector('img');
-    coverUrl(e.path, e.type === 'folder').then((url) => { if (url) img.src = url; else node.classList.add('nocover'); });
+    const stored = e.virtual ? e.coverUrl : e.cover;
+    const source = e.virtual ? e.coverPath : (e.missing ? null : e.path);
+    const generate = () => {
+      if (!source) { node.classList.add('nocover'); return; }
+      coverUrl(source, e.type === 'folder' && !e.virtual).then((url) => { if (url) img.src = url; else node.classList.add('nocover'); });
+    };
+    // Posters keep their own copy of the cover (still there after the document is deleted).
+    if (stored) { img.onerror = () => { img.onerror = null; generate(); }; img.src = stored; } else generate();
   }
 
   activate(e, ev) {
     if (e.type === 'folder') return this.go(e.path);
+    if (e.missing) { toast(t('home.deletedOpen'), 2500); return; }
     if (ev && (ev.ctrlKey || ev.shiftKey)) return api.newWindow(e.path);
+    // Remember where the book was opened from (history, poster folder) to come back there.
+    this.openedFrom = this.dir; this.openedBook = e.path;
     this.app.openBook(e.path);
   }
 
@@ -272,6 +304,26 @@ export class Home {
   menu(e, ev) {
     const isFolder = e.type === 'folder';
     const st = stateOf(e.progress);
+    if (e.virtual) {
+      contextMenu(ev.clientX, ev.clientY, [
+        { label: t('menu.open'), action: () => this.go(HISTORY) },
+        '-',
+        { label: t('menu.clearHistory'), disabled: !e.count, action: async () => { await api.clearHistory(); this.refresh(); } },
+      ]);
+      return;
+    }
+    const removePoster = e.poster && e.place === HISTORY
+      ? { label: t('menu.removeHistory'), action: () => api.removeHistory(e.path).then(() => this.refresh()) }
+      : e.poster ? { label: t('menu.removePoster'), action: () => api.removePoster(e.posterId).then(() => this.refresh()) } : null;
+    if (e.missing) {
+      contextMenu(ev.clientX, ev.clientY, [
+        { label: t('home.deleted'), disabled: true },
+        '-',
+        { label: t('menu.createPoster'), icon: 'shortcut', action: () => this.createPoster(e) },
+        removePoster,
+      ]);
+      return;
+    }
     const items = isFolder ? [
       { label: t('menu.open'), action: () => this.go(e.path) },
       '-',
@@ -288,9 +340,24 @@ export class Home {
       st !== 'unread' ? { label: t('menu.resetProgress'), action: () => this.reset(e) } : null,
       e.progress && this.recent?.some((r) => samePath(r.path, e.path)) ? { label: t('menu.removeRecent'), action: () => api.removeHistory(e.path).then(() => this.refresh()) } : null,
       '-',
+      e.loose ? null : { label: t('menu.createPoster'), icon: 'shortcut', action: () => this.createPoster(e) },
+      removePoster,
+      '-',
       { label: t('menu.showInFolder'), action: () => api.showInFolder(e.path) },
     ];
     contextMenu(ev.clientX, ev.clientY, items);
+  }
+
+  /** Poster: shows this document as a card in another folder of the library. */
+  async createPoster(e) {
+    const dir = await api.pickFolder(t('home.posterPick'), this.dir !== HISTORY && this.dir ? this.dir : this.root);
+    if (!dir) return;
+    if (!e.missing && (samePath(dirname(e.path), dir) || samePath(e.path, dir))) { toast(t('home.posterSameDir')); return; }
+    // Make sure the cover exists so the poster gets its own copy of it.
+    if (!e.missing) await coverUrl(e.path, false);
+    const ok = await api.addPoster(dir, e.path, { name: e.name, ext: e.ext, folderBook: !!e.folderBook });
+    toast(ok ? t('home.posterCreated', { f: basename(dir) }) : t('home.posterExists'), 2500);
+    if (samePath(dir, this.dir)) this.refresh();
   }
 
   async mark(e, read) {
@@ -352,8 +419,12 @@ export class Home {
 
   /** Called when coming back from the reader: refresh progress and reveal the book. */
   async returnFrom(bookPath) {
-    const dir = bookPath ? dirname(bookPath) : null;
-    await this.show(dir && isInside(dir, this.root) ? dir : null);
+    let dir = bookPath ? dirname(bookPath) : null;
+    const from = this.openedFrom;
+    if (from && bookPath && samePath(bookPath, this.openedBook)) {
+      this.applySettings();
+      if (from === HISTORY) await this.go(HISTORY); else await this.show(from);
+    } else await this.show(dir && isInside(dir, this.root) ? dir : null);
     if (bookPath) {
       const card = [...this.body.querySelectorAll('.h-grid .card')].find((c) => samePath(c.dataset.path, bookPath));
       if (card) { card.scrollIntoView({ block: 'center' }); card.classList.add('flash'); card.focus({ preventScroll: true }); }

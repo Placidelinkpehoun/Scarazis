@@ -44,6 +44,14 @@ const P = {
   keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>',
   sort: '<path d="M3 6h13M3 12h9M3 18h5"/><path d="m17 15 3 3 3-3M20 6v12"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  shortcut: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 15c0-4 2.5-6 7-6"/><path d="m13 6 3 3-3 3"/>',
+  // Japanese flag (right-to-left reading): explicit fills, not drawn with the stroke colour.
+  flagJp: '<rect x="2" y="5.5" width="20" height="13" rx="1.2" fill="#f4f4f4" stroke="#00000059" stroke-width=".8"/><circle cx="12" cy="12" r="3.7" fill="#bc002d" stroke="none"/>',
+  winMin: '<path d="M5 12h14" stroke-width="1.3"/>',
+  winMax: '<rect x="5.5" y="5.5" width="13" height="13" stroke-width="1.3"/>',
+  winRestore: '<rect x="5.5" y="8.5" width="10" height="10" stroke-width="1.3"/><path d="M8.5 8.5v-3h10v10h-3" stroke-width="1.3"/>',
+  winClose: '<path d="M6 6l12 12M18 6 6 18" stroke-width="1.3"/>',
   grid: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="9" rx="1"/><rect x="3" y="15" width="7" height="6" rx="1"/><rect x="14" y="15" width="7" height="6" rx="1"/>',
 };
 

@@ -24,11 +24,10 @@ module.exports = {
     keepZoom: true,               // keep zoom level when changing page
     background: '#141414',
     pageGap: 0,
-    showToolbar: true,
     showInfo: true,               // on-screen page info
     showThumbs: false,
     thumbSize: 110,
-    toolbarAutoHide: true,        // in fullscreen
+    toolbarAutoHide: true,        // reader toolbar slides in only when the cursor touches the top edge
   },
   scroll: {
     smooth: false,

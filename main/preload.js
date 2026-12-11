@@ -15,7 +15,7 @@ contextBridge.exposeInMainWorld('scara', {
   resetSettings: () => call('settings:reset'),
 
   openFileDialog: () => call('dialog:openFile'),
-  pickFolder: (title) => call('dialog:pickFolder', title),
+  pickFolder: (title, defaultPath) => call('dialog:pickFolder', title, defaultPath),
 
   listFolder: (dir) => call('lib:list', dir),
   exists: (p) => call('lib:exists', p),
@@ -26,6 +26,9 @@ contextBridge.exposeInMainWorld('scara', {
   getRecord: (p) => call('lib:get', p),
   clearHistory: () => call('lib:clearHistory'),
   removeHistory: (p) => call('lib:removeHistory', p),
+  history: () => call('lib:history'),
+  addPoster: (dir, source, info) => call('lib:addPoster', dir, source, info),
+  removePoster: (id) => call('lib:removePoster', id),
 
   requestThumb: (p, isFolder) => call('thumb:request', p, isFolder),
   saveThumb: (key, bytes) => call('thumb:save', key, bytes),
@@ -46,10 +49,12 @@ contextBridge.exposeInMainWorld('scara', {
   newWindow: (p) => call('win:new', p),
   closeWindow: () => call('win:close'),
   minimize: () => call('win:minimize'),
+  toggleMaximize: () => call('win:maximize'),
   quit: () => call('app:quit'),
 
   pathForFile: (f) => { try { return webUtils.getPathForFile(f); } catch { return null; } },
   onOpenPath: on('open-path'),
   onFullscreen: on('fullscreen'),
+  onMaximized: on('maximized'),
   onSettings: on('settings'),
 });
